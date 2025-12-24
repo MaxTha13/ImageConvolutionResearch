@@ -1,0 +1,28 @@
+```yaml
+cff-version: 1.2.0
+message: "If you use this software, please cite the research article associated with it."
+authors:
+  - family-names: "Tsarenko"
+    given-names: "Maksym"
+title: "Image Convolution App"
+url: "https://github.com/MaxTha13/ImageConvolutionResearch"
+preferred-citation:
+  type: article
+  authors:
+    - family-names: "Tsarenko"
+      given-names: "Maksym"
+    - family-names: "Parteka"
+      given-names: "Artur"
+    - family-names: "Lavrov"
+      given-names: "Mykola"
+    - family-names: "Bilynsky"
+      given-names: "Yosyp"
+  title: "Розробка та застосування комп’ютерної програми для оцінки якості обробки зображень на основі дослідження згорток"
+  journal: "Optoelectronic Information-Power Technologies"
+  year: 2025
+  volume: 49
+  issue: 1
+  start: 64
+  end: 71
+  doi: "10.31649/1681-7893-2025-49-1-64-71"
+  url: "https://oeipt.vntu.edu.ua/index.php/oeipt/article/view/783"

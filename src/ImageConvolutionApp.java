@@ -1,0 +1,678 @@
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.awt.image.Raster;
+import javax.swing.*;
+import javax.swing.text.DefaultStyledDocument;
+import javax.imageio.ImageIO;
+import java.io.File;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+
+public class ImageConvolutionApp extends JFrame {
+    private JLabel originalImageLabel;
+    private JLabel processedImageLabel;
+    private JComboBox<String> filterComboBox;
+    private BufferedImage originalImage;
+    private BufferedImage initialImage;
+    private BufferedImage processedImage;
+    private double zoomFactor = 1.0;
+    private final Map<String, float[]> filterKernels;
+    private final Map<String, String> displayToKernelKeyMap;
+    private JLabel psnrLabel;
+    private JTextPane kernelTextPane;
+    private DefaultStyledDocument styledDoc;
+    private float[] currentKernel;
+    private int currentKernelSize;
+    private String lastSelectedFilter;
+    private Random random = new Random();
+
+    public ImageConvolutionApp() {
+        super("Згортка зображень");
+        filterKernels = initializeFilterKernels();
+        displayToKernelKeyMap = initializeDisplayToKernelKeyMap();
+        currentKernel = filterKernels.get("Розмиття").clone();
+        currentKernelSize = (int) Math.sqrt(currentKernel.length);
+        lastSelectedFilter = "Розмиття";
+        setupUserInterface();
+    }
+
+    private Map<String, float[]> initializeFilterKernels() {
+        Map<String, float[]> kernels = new HashMap<>();
+        kernels.put("Загострення", new float[]{0f, -1.5f, 0f, -1.5f, 7f, -1.5f, 0f, -1.5f, 0f});
+        kernels.put("Розмиття", new float[]{1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f});
+        kernels.put("Виявлення країв", new float[]{-1f, -1f, -1f, -1f, 8f, -1f, -1f, -1f, -1f});
+        kernels.put("Тиснення", new float[]{-2f, -1f, 0f, -1f, 1f, 1f, 0f, 1f, 2f});
+        kernels.put("Власна", new float[]{0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f});
+        return kernels;
+    }
+
+    private Map<String, String> initializeDisplayToKernelKeyMap() {
+        Map<String, String> map = new HashMap<>();
+        map.put("Загострення", "Загострення");
+        map.put("Розмиття", "Розмиття");
+        map.put("Виявлення країв", "Виявлення країв");
+        map.put("Тиснення", "Тиснення");
+        map.put("Власна", "Власна");
+        return map;
+    }
+
+    private void setupUserInterface() {
+        setLayout(new BorderLayout(10, 10));
+        getContentPane().setBackground(new Color(240, 240, 240));
+
+        originalImageLabel = new JLabel();
+        originalImageLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        originalImageLabel.setVerticalAlignment(SwingConstants.CENTER);
+        processedImageLabel = new JLabel();
+        processedImageLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        processedImageLabel.setVerticalAlignment(SwingConstants.CENTER);
+
+        JScrollPane originalScroll = createImagePanel(originalImageLabel, "Оригінальне Зображення");
+        JScrollPane processedScroll = createImagePanel(processedImageLabel, "Оброблене Зображення");
+
+        JPanel imagePanel = new JPanel(new GridLayout(1, 2, 10, 10));
+        imagePanel.setBackground(new Color(240, 240, 240));
+        imagePanel.add(originalScroll);
+        imagePanel.add(processedScroll);
+        add(imagePanel, BorderLayout.CENTER);
+
+        JPanel controlPanel = new JPanel(new BorderLayout(10, 10));
+        controlPanel.setBackground(new Color(220, 220, 220));
+        controlPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        JPanel topControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
+        topControls.setBackground(new Color(220, 220, 220));
+
+        topControls.add(new JLabel("Фільтр:"));
+        filterComboBox = new JComboBox<>(new String[]{"Загострення", "Розмиття", "Виявлення країв", "Тиснення", "Власна"});
+        filterComboBox.setSelectedItem("Розмиття");
+        filterComboBox.setPreferredSize(new Dimension(150, 30));
+        filterComboBox.addActionListener(e -> {
+            String selectedFilter = (String) filterComboBox.getSelectedItem();
+            String kernelKey = displayToKernelKeyMap.get(selectedFilter);
+            if ("Власна".equals(selectedFilter)) {
+                showCustomKernelDialog();
+            } else if (kernelKey != null) {
+                lastSelectedFilter = selectedFilter;
+                currentKernel = filterKernels.get(kernelKey).clone();
+                currentKernelSize = (int) Math.sqrt(currentKernel.length);
+                applyConvolutionFilter();
+            } else {
+                JOptionPane.showMessageDialog(this, "Помилка: Вибраний фільтр не знайдено.", "Помилка Фільтру", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        topControls.add(filterComboBox);
+
+        JButton zoomInButton = createStyledButton("Збільшити");
+        zoomInButton.addActionListener(e -> {
+            zoomFactor *= 1.2;
+            refreshImageDisplay();
+        });
+        topControls.add(zoomInButton);
+
+        JButton zoomOutButton = createStyledButton("Зменшити");
+        zoomOutButton.addActionListener(e -> {
+            zoomFactor /= 1.2;
+            if (zoomFactor < 0.1) zoomFactor = 0.1;
+            refreshImageDisplay();
+        });
+        topControls.add(zoomOutButton);
+
+        JButton resetZoomButton = createStyledButton("Скинути Масштаб");
+        resetZoomButton.addActionListener(e -> {
+            zoomFactor = 1.0;
+            refreshImageDisplay();
+        });
+        topControls.add(resetZoomButton);
+
+        JButton gaussianNoiseButton = createStyledButton("Додати Гаусівський Шум");
+        gaussianNoiseButton.addActionListener(e -> addGaussianNoise());
+        topControls.add(gaussianNoiseButton);
+
+        JButton saltPepperNoiseButton = createStyledButton("Додати Шум Сіль-Перець");
+        saltPepperNoiseButton.addActionListener(e -> addSaltAndPepperNoise());
+        topControls.add(saltPepperNoiseButton);
+
+        JButton resetNoiseButton = createStyledButton("Скинути Шум");
+        resetNoiseButton.addActionListener(e -> resetNoise());
+        topControls.add(resetNoiseButton);
+
+        psnrLabel = new JLabel("PSNR: Н/Д");
+        topControls.add(psnrLabel);
+
+        controlPanel.add(topControls, BorderLayout.NORTH);
+
+        JPanel kernelPanel = new JPanel(new BorderLayout(5, 5));
+        kernelPanel.setBackground(new Color(220, 220, 220));
+
+        styledDoc = new DefaultStyledDocument();
+        kernelTextPane = new JTextPane(styledDoc);
+        kernelTextPane.setEditable(false);
+        kernelTextPane.setBackground(new Color(255, 255, 255));
+        kernelTextPane.setBorder(BorderFactory.createLineBorder(Color.GRAY, 1));
+        kernelTextPane.setContentType("text/html");
+
+        JScrollPane kernelScroll = new JScrollPane(kernelTextPane);
+        kernelPanel.add(kernelScroll, BorderLayout.CENTER);
+        controlPanel.add(kernelPanel, BorderLayout.CENTER);
+
+        JButton loadButton = createStyledButton("Завантажити Зображення");
+        loadButton.addActionListener(e -> loadImageFile());
+        JPanel southPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        southPanel.setBackground(new Color(220, 220, 220));
+        southPanel.add(loadButton);
+        add(southPanel, BorderLayout.SOUTH);
+
+        add(controlPanel, BorderLayout.NORTH);
+
+        setExtendedState(JFrame.MAXIMIZED_BOTH);
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setVisible(true);
+
+        applyConvolutionFilter();
+    }
+
+    private JScrollPane createImagePanel(JLabel label, String title) {
+        JScrollPane scrollPane = new JScrollPane(label);
+        scrollPane.setBorder(BorderFactory.createTitledBorder(title));
+        scrollPane.getViewport().setBackground(new Color(230, 230, 230));
+        return scrollPane;
+    }
+
+    private JButton createStyledButton(String text) {
+        JButton button = new JButton(text);
+        button.setBackground(new Color(100, 149, 237));
+        button.setForeground(Color.WHITE);
+        button.setFont(new Font("Arial", Font.PLAIN, 16));
+        button.setFocusPainted(false);
+        button.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        return button;
+    }
+
+    private void addGaussianNoise() {
+        if (originalImage == null) {
+            JOptionPane.showMessageDialog(this, "Завантажте зображення перед додаванням шуму.", "Помилка", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        BufferedImage noisyImage = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), originalImage.getType());
+        Raster raster = originalImage.getRaster();
+        int numBands = raster.getNumBands();
+        double sigma = 25.0;
+
+        for (int y = 0; y < originalImage.getHeight(); y++) {
+            for (int x = 0; x < originalImage.getWidth(); x++) {
+                int[] pixel = new int[numBands];
+                for (int b = 0; b < numBands; b++) {
+                    double value = raster.getSample(x, y, b) + random.nextGaussian() * sigma;
+                    pixel[b] = Math.max(0, Math.min(255, (int) Math.round(value)));
+                }
+                if (numBands == 4) {
+                    int argb = (pixel[3] << 24) | (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
+                    noisyImage.setRGB(x, y, argb);
+                } else {
+                    int rgb = (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
+                    noisyImage.setRGB(x, y, rgb);
+                }
+            }
+        }
+        originalImage = noisyImage;
+        applyConvolutionFilter();
+    }
+
+    private void addSaltAndPepperNoise() {
+        if (originalImage == null) {
+            JOptionPane.showMessageDialog(this, "Завантажте зображення перед додаванням шуму.", "Помилка", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        BufferedImage noisyImage = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), originalImage.getType());
+        Raster raster = originalImage.getRaster();
+        int numBands = raster.getNumBands();
+        double noiseRatio = 0.05;
+
+        for (int y = 0; y < originalImage.getHeight(); y++) {
+            for (int x = 0; x < originalImage.getWidth(); x++) {
+                int[] pixel = new int[numBands];
+                raster.getPixel(x, y, pixel);
+                if (random.nextDouble() < noiseRatio) {
+                    boolean isSalt = random.nextBoolean();
+                    for (int b = 0; b < Math.min(3, numBands); b++) {
+                        pixel[b] = isSalt ? 255 : 0;
+                    }
+                }
+                if (numBands == 4) {
+                    int argb = (pixel[3] << 24) | (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
+                    noisyImage.setRGB(x, y, argb);
+                } else {
+                    int rgb = (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
+                    noisyImage.setRGB(x, y, rgb);
+                }
+            }
+        }
+        originalImage = noisyImage;
+        applyConvolutionFilter();
+    }
+
+    private void resetNoise() {
+        if (initialImage == null) {
+            JOptionPane.showMessageDialog(this, "Немає зображення для відновлення.", "Помилка", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        originalImage = new BufferedImage(initialImage.getWidth(), initialImage.getHeight(), initialImage.getType());
+        Graphics2D g2d = originalImage.createGraphics();
+        g2d.drawImage(initialImage, 0, 0, null);
+        g2d.dispose();
+        applyConvolutionFilter();
+    }
+
+    private void showCustomKernelDialog() {
+        JDialog dialog = new JDialog(this, "Редактор Власної Матриці", true);
+        dialog.setLayout(new BorderLayout(10, 10));
+        dialog.getContentPane().setBackground(new Color(230, 230, 230));
+
+        float[] customKernelData = filterKernels.get("Власна");
+        final int initialSize = (int) Math.sqrt(customKernelData.length);
+
+        JPanel inputPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        inputPanel.setBackground(new Color(230, 230, 230));
+        inputPanel.add(new JLabel("Розмір Матриці (н-д, 3 для 3x3):"));
+        JTextField localKernelSizeField = new JTextField(String.valueOf(initialSize), 3);
+        inputPanel.add(localKernelSizeField);
+        dialog.add(inputPanel, BorderLayout.NORTH);
+
+        JPanel gridPanel = new JPanel();
+        gridPanel.setBackground(new Color(230, 230, 230));
+        JTextField[][] kernelFields = new JTextField[initialSize][initialSize];
+        updateKernelGrid(gridPanel, kernelFields, initialSize, customKernelData);
+        dialog.add(new JScrollPane(gridPanel), BorderLayout.CENTER);
+
+        class KernelState {
+            JTextField[][] fields;
+            int size;
+            KernelState(JTextField[][] fields, int size) {
+                this.fields = fields;
+                this.size = size;
+            }
+        }
+        final KernelState kernelState = new KernelState(kernelFields, initialSize);
+
+        localKernelSizeField.addActionListener(e -> {
+            try {
+                int newSize = Integer.parseInt(localKernelSizeField.getText().trim());
+                if (newSize < 1 || newSize > 5 || newSize % 2 == 0) {
+                    JOptionPane.showMessageDialog(dialog, "Розмір має бути непарним додатним числом від 1 до 5.", "Помилка Розміру", JOptionPane.ERROR_MESSAGE);
+                    localKernelSizeField.setText(String.valueOf(kernelState.size));
+                    return;
+                }
+
+                if (newSize == kernelState.size) return;
+
+                float[] newKernelData = new float[newSize * newSize];
+                for (int i = 0; i < newKernelData.length; i++) newKernelData[i] = 0f;
+                if (newSize > 0) newKernelData[(newSize * newSize) / 2] = 1f;
+
+                JTextField[][] newKernelFieldsArray = new JTextField[newSize][newSize];
+                updateKernelGrid(gridPanel, newKernelFieldsArray, newSize, newKernelData);
+
+                kernelState.fields = newKernelFieldsArray;
+                kernelState.size = newSize;
+                dialog.pack();
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(dialog, "Невірний формат для розміру матриці.", "Помилка Формату", JOptionPane.ERROR_MESSAGE);
+                localKernelSizeField.setText(String.valueOf(kernelState.size));
+            }
+        });
+
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 10));
+        buttonPanel.setBackground(new Color(220, 220, 220));
+        JButton applyButton = createStyledButton("Застосувати");
+        applyButton.addActionListener(e -> {
+            if (parseAndApplyCustomKernel(kernelState.fields, kernelState.size)) {
+                dialog.dispose();
+                lastSelectedFilter = "Власна";
+            }
+        });
+
+        JButton resetButton = createStyledButton("Скинути");
+        resetButton.addActionListener(e -> {
+            int currentDialogSize = kernelState.size;
+            float[] defaultCustomKernel = new float[currentDialogSize * currentDialogSize];
+            for (int i = 0; i < defaultCustomKernel.length; i++) defaultCustomKernel[i] = 0f;
+            if (currentDialogSize > 0) defaultCustomKernel[(currentDialogSize * currentDialogSize) / 2] = 1f;
+            updateKernelGrid(gridPanel, kernelState.fields, currentDialogSize, defaultCustomKernel);
+        });
+
+        JButton cancelButton = createStyledButton("Скасувати");
+        cancelButton.addActionListener(e -> {
+            filterComboBox.setSelectedItem(lastSelectedFilter);
+            dialog.dispose();
+        });
+
+        buttonPanel.add(applyButton);
+        buttonPanel.add(resetButton);
+        buttonPanel.add(cancelButton);
+        dialog.add(buttonPanel, BorderLayout.SOUTH);
+
+        dialog.pack();
+        dialog.setMinimumSize(new Dimension(400, 300));
+        dialog.setLocationRelativeTo(this);
+        dialog.setVisible(true);
+    }
+
+    private void updateKernelGrid(JPanel gridPanel, JTextField[][] kernelFields, int size, float[] kernelData) {
+        gridPanel.removeAll();
+        gridPanel.setLayout(new GridLayout(size, size, 5, 5));
+        gridPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        for (int i = 0; i < size; i++) {
+            for (int j = 0; j < size; j++) {
+                float value = 0.0f;
+                if (kernelData != null && (i * size + j < kernelData.length)) {
+                    value = kernelData[i * size + j];
+                }
+                String displayValue = (value == (int) value) ? String.valueOf((int) value) : String.format("%.2f", value);
+
+                if (kernelFields[i] == null) kernelFields[i] = new JTextField[size];
+                kernelFields[i][j] = new JTextField(displayValue, 4);
+                kernelFields[i][j].setHorizontalAlignment(JTextField.CENTER);
+                gridPanel.add(kernelFields[i][j]);
+            }
+        }
+        gridPanel.revalidate();
+        gridPanel.repaint();
+    }
+
+    private boolean parseAndApplyCustomKernel(JTextField[][] kernelFields, int newKernelSize) {
+        if (newKernelSize < 1 || newKernelSize > 5 || newKernelSize % 2 == 0) {
+            JOptionPane.showMessageDialog(this, "Некоректний розмір матриці. Має бути непарним 1-5.", "Помилка", JOptionPane.ERROR_MESSAGE);
+            return false;
+        }
+
+        float[] newKernelData = new float[newKernelSize * newKernelSize];
+        for (int i = 0; i < newKernelSize; i++) {
+            for (int j = 0; j < newKernelSize; j++) {
+                try {
+                    String valueStr = kernelFields[i][j].getText().trim();
+                    if (valueStr.isEmpty()) valueStr = "0.0";
+                    float val = Float.parseFloat(valueStr);
+                    if (Float.isNaN(val) || Float.isInfinite(val)) {
+                        JOptionPane.showMessageDialog(this, "Значення матриці має бути дійсним числом.", "Помилка Вводу", JOptionPane.ERROR_MESSAGE);
+                        kernelFields[i][j].requestFocus();
+                        return false;
+                    }
+                    newKernelData[i * newKernelSize + j] = val;
+                } catch (NumberFormatException ex) {
+                    JOptionPane.showMessageDialog(this, "Невірний формат числа в матриці: " + kernelFields[i][j].getText(), "Помилка Формату", JOptionPane.ERROR_MESSAGE);
+                    kernelFields[i][j].requestFocus();
+                    return false;
+                }
+            }
+        }
+
+        currentKernel = newKernelData.clone();
+        currentKernelSize = newKernelSize;
+        filterKernels.put("Власна", newKernelData.clone());
+        applyConvolutionFilter();
+        return true;
+    }
+
+    private void updateKernelDisplay() {
+        if (currentKernel == null || currentKernelSize <= 0 || currentKernel.length != currentKernelSize * currentKernelSize) {
+            kernelTextPane.setText("<html><body style='background-color:white; padding:5px; color:red; text-align:center;'>Помилка: Некоректні дані матриці.</body></html>");
+            return;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("<html><body style='font-family: Courier New, monospace; font-size: 12px; background-color:white; text-align:center;'>");
+        sb.append("<div style='border:1px solid #4A90E2; padding:8px; margin: 5px auto; background-color:#f0f8ff; max-width:200px; display:inline-block; text-align:left;'>");
+        sb.append("<p style='color:#000080; font-weight:bold; text-align:center; margin-bottom:5px;'>Поточна Матриця Ядра:</p>");
+        sb.append("<table style='margin:0 auto; border-collapse:collapse; text-align:right;'>");
+
+        for (int i = 0; i < currentKernelSize; i++) {
+            sb.append("<tr>");
+            for (int j = 0; j < currentKernelSize; j++) {
+                float value = currentKernel[i * currentKernelSize + j];
+                String displayValue = (value == (int) value) ? String.valueOf((int) value) : String.format("%.2f", value);
+                sb.append("<td style='padding: 2px 5px; border: 1px solid #ccc;'>").append(displayValue).append("</td>");
+            }
+            sb.append("</tr>");
+        }
+        sb.append("</table></div></body></html>");
+
+        kernelTextPane.setText(sb.toString());
+    }
+
+    private void loadImageFile() {
+        JFileChooser fileChooser = new JFileChooser();
+        fileChooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Зображення", "jpg", "jpeg", "png", "bmp", "gif"));
+        if (fileChooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            try {
+                File selectedFile = fileChooser.getSelectedFile();
+                originalImage = ImageIO.read(selectedFile);
+                if (originalImage == null) {
+                    JOptionPane.showMessageDialog(this, "Помилка: Неможливо завантажити зображення. Перевірте формат файлу (підтримуються: JPG, JPEG, PNG, BMP, GIF) або чи файл не пошкоджений.", "Помилка Завантаження", JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                System.out.println("Image loaded successfully: " + selectedFile.getAbsolutePath());
+                if (originalImage.getType() == 0 || originalImage.getType() == BufferedImage.TYPE_CUSTOM) {
+                    BufferedImage convertedImg = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D g2d = convertedImg.createGraphics();
+                    g2d.drawImage(originalImage, 0, 0, null);
+                    g2d.dispose();
+                    originalImage = convertedImg;
+                    System.out.println("Image converted to TYPE_INT_ARGB");
+                }
+                initialImage = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), originalImage.getType());
+                Graphics2D g2dInitial = initialImage.createGraphics();
+                g2dInitial.drawImage(originalImage, 0, 0, null);
+                g2dInitial.dispose();
+                zoomFactor = 1.0;
+                applyConvolutionFilter();
+            } catch (IOException ex) {
+                JOptionPane.showMessageDialog(this, "Помилка читання файлу: " + ex.getMessage() + ". Перевірте, чи файл доступний і не пошкоджений.", "Помилка Вводу/Виводу", JOptionPane.ERROR_MESSAGE);
+                originalImage = null;
+                initialImage = null;
+                applyConvolutionFilter();
+                System.err.println("IOException details: " + ex.getMessage());
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Невідома помилка під час завантаження зображення: " + ex.getMessage(), "Помилка", JOptionPane.ERROR_MESSAGE);
+                originalImage = null;
+                initialImage = null;
+                applyConvolutionFilter();
+                System.err.println("Unexpected error: " + ex.getMessage());
+            }
+        }
+    }
+
+    private void applyConvolutionFilter() {
+        if (currentKernel == null || currentKernelSize <= 0 || currentKernel.length != currentKernelSize * currentKernelSize) {
+            JOptionPane.showMessageDialog(this, "Поточне ядро згортки недійсне. Будь ласка, виберіть або налаштуйте коректне ядро.", "Помилка Ядра", JOptionPane.WARNING_MESSAGE);
+            processedImage = null;
+        } else if (originalImage != null) {
+            int width = originalImage.getWidth();
+            int height = originalImage.getHeight();
+            int imageType = originalImage.getType();
+            if (imageType == 0 || imageType == BufferedImage.TYPE_CUSTOM) {
+                imageType = originalImage.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+            }
+            if (processedImage == null || processedImage.getWidth() != width || processedImage.getHeight() != height || processedImage.getType() != imageType) {
+                processedImage = new BufferedImage(width, height, imageType);
+            }
+
+            Raster originalRaster = originalImage.getRaster();
+            int numBands = originalRaster.getNumBands();
+            boolean hasAlpha = originalImage.getColorModel().hasAlpha() && numBands == 4;
+
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    float red = 0, green = 0, blue = 0;
+                    float kernelSum = 0;
+
+                    for (int ky = 0; ky < currentKernelSize; ky++) {
+                        for (int kx = 0; kx < currentKernelSize; kx++) {
+                            int imageX = x + (kx - currentKernelSize / 2);
+                            int imageY = y + (ky - currentKernelSize / 2);
+
+                            if (imageX < 0) imageX = -imageX;
+                            if (imageY < 0) imageY = -imageY;
+                            if (imageX >= width) imageX = 2 * width - 1 - imageX;
+                            if (imageY >= height) imageY = 2 * height - 1 - imageY;
+
+                            int kernelIndex = ky * currentKernelSize + kx;
+                            float kernelValue = currentKernel[kernelIndex];
+
+                            red += kernelValue * (originalRaster.getSample(imageX, imageY, 0) & 0xff);
+                            green += kernelValue * (originalRaster.getSample(imageX, imageY, 1) & 0xff);
+                            blue += kernelValue * (originalRaster.getSample(imageX, imageY, 2) & 0xff);
+                            kernelSum += kernelValue;
+                        }
+                    }
+
+                    if (kernelSum != 0) {
+                        red /= kernelSum;
+                        green /= kernelSum;
+                        blue /= kernelSum;
+                    }
+
+                    red = Math.max(0, Math.min(255, red));
+                    green = Math.max(0, Math.min(255, green));
+                    blue = Math.max(0, Math.min(255, blue));
+
+                    if (hasAlpha) {
+                        int alpha = originalRaster.getSample(x, y, 3);
+                        int argb = (alpha << 24) | ((int)red << 16) | ((int)green << 8) | (int)blue;
+                        processedImage.setRGB(x, y, argb);
+                    } else {
+                        int rgb = ((int)red << 16) | ((int)green << 8) | (int)blue;
+                        processedImage.setRGB(x, y, rgb);
+                    }
+                }
+            }
+        } else {
+            processedImage = null;
+        }
+
+        if (originalImage != null && processedImage != null) {
+            double psnr = calculatePSNR(originalImage, processedImage);
+            psnrLabel.setText(Double.isInfinite(psnr) ? "PSNR: ∞ дБ" : String.format("PSNR: %.2f дБ", psnr));
+        } else {
+            psnrLabel.setText("PSNR: Н/Д");
+        }
+
+        updateKernelDisplay();
+        refreshImageDisplay();
+    }
+
+    private double calculatePSNR(BufferedImage original, BufferedImage processed) {
+        if (original.getWidth() != processed.getWidth() || original.getHeight() != processed.getHeight()) {
+            System.err.println("PSNR calculation error: Image dimensions mismatch.");
+            return 0;
+        }
+
+        int width = original.getWidth();
+        int height = original.getHeight();
+        Raster originalRaster = original.getRaster();
+        Raster processedRaster = processed.getRaster();
+        int numBands = originalRaster.getNumBands();
+
+        double totalMSE = 0;
+        int bandsToAverage = 0;
+
+        for (int b = 0; b < numBands; b++) {
+            boolean isAlpha = false;
+            if (original.getColorModel().hasAlpha()) {
+                if (numBands > original.getColorModel().getNumColorComponents() &&
+                        b >= original.getColorModel().getNumColorComponents()) {
+                    isAlpha = true;
+                }
+            }
+
+            if (isAlpha) {
+                continue;
+            }
+
+            double sumSqDiff = 0;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    int valOrig = originalRaster.getSample(x, y, b);
+                    int valProc = processedRaster.getSample(x, y, b);
+                    double diff = valOrig - valProc;
+                    sumSqDiff += diff * diff;
+                }
+            }
+            totalMSE += sumSqDiff / (width * height);
+            bandsToAverage++;
+        }
+
+        if (bandsToAverage == 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+
+        double meanMSE = totalMSE / bandsToAverage;
+
+        if (meanMSE == 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+
+        double maxPixelValue = 255.0;
+        return 10 * Math.log10((maxPixelValue * maxPixelValue) / meanMSE);
+    }
+
+    private void refreshImageDisplay() {
+        if (originalImage != null) {
+            BufferedImage scaledOriginal = resizeImage(originalImage, zoomFactor);
+            originalImageLabel.setIcon(new ImageIcon(scaledOriginal));
+            originalImageLabel.setText(null);
+        } else {
+            originalImageLabel.setIcon(null);
+            originalImageLabel.setText("Немає зображення");
+        }
+
+        if (processedImage != null && originalImage != null) {
+            BufferedImage scaledProcessed = resizeImage(processedImage, zoomFactor);
+            processedImageLabel.setIcon(new ImageIcon(scaledProcessed));
+            processedImageLabel.setText(null);
+        } else {
+            processedImageLabel.setIcon(null);
+            if (originalImage != null) {
+                processedImageLabel.setText("Обробка не виконана / помилка ядра");
+            } else {
+                processedImageLabel.setText("Немає зображення");
+            }
+        }
+
+        if (originalImageLabel.getParent() instanceof JViewport && originalImageLabel.getParent().getParent() instanceof JScrollPane) {
+            JScrollPane scrollPane = (JScrollPane) originalImageLabel.getParent().getParent();
+            scrollPane.revalidate();
+            scrollPane.repaint();
+        }
+        if (processedImageLabel.getParent() instanceof JViewport && processedImageLabel.getParent().getParent() instanceof JScrollPane) {
+            JScrollPane scrollPane = (JScrollPane) processedImageLabel.getParent().getParent();
+            scrollPane.revalidate();
+            scrollPane.repaint();
+        }
+    }
+
+    private BufferedImage resizeImage(BufferedImage source, double scale) {
+        if (scale <= 0) scale = 1.0;
+        int scaledWidth = Math.max(1, (int) (source.getWidth() * scale));
+        int scaledHeight = Math.max(1, (int) (source.getHeight() * scale));
+
+        int type = (source.getTransparency() == Transparency.OPAQUE) ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB;
+        if (source.getType() != 0 && source.getType() != BufferedImage.TYPE_CUSTOM) {
+            type = source.getType();
+        }
+
+        BufferedImage resizedImage = new BufferedImage(scaledWidth, scaledHeight, type);
+        Graphics2D g2d = resizedImage.createGraphics();
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2d.drawImage(source, 0, 0, scaledWidth, scaledHeight, null);
+        g2d.dispose();
+        return resizedImage;
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new ImageConvolutionApp());
+    }
+}
