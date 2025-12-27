@@ -10,58 +10,89 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 
+/**
+ * ImageConvolutionApp
+ * * Main class for the Convolution Research Tool.
+ * Implements a Swing-based GUI for applying convolution matrices (kernels) to images,
+ * generating noise for testing, and calculating PSNR metrics.
+ * * Associated research: "Development and application of a computer program for evaluating 
+ * image processing quality based on convolution research" (2025).
+ */
 public class ImageConvolutionApp extends JFrame {
+    
+    // UI Components
     private JLabel originalImageLabel;
     private JLabel processedImageLabel;
     private JComboBox<String> filterComboBox;
-    private BufferedImage originalImage;
-    private BufferedImage initialImage;
-    private BufferedImage processedImage;
-    private double zoomFactor = 1.0;
-    private final Map<String, float[]> filterKernels;
-    private final Map<String, String> displayToKernelKeyMap;
     private JLabel psnrLabel;
-    private JTextPane kernelTextPane;
+    private JTextPane kernelTextPane; // Displays the current matrix values
     private DefaultStyledDocument styledDoc;
+    
+    // Image Data Buffers
+    private BufferedImage originalImage;  // Currently loaded (and potentially noisy) image
+    private BufferedImage initialImage;   // Clean backup of the loaded file for resetting
+    private BufferedImage processedImage; // Result of the convolution
+    
+    // State and Configuration
+    private double zoomFactor = 1.0;
+    private final Map<String, float[]> filterKernels;          // Stores kernel data
+    private final Map<String, String> displayToKernelKeyMap;   // Maps UI names to internal keys
     private float[] currentKernel;
     private int currentKernelSize;
     private String lastSelectedFilter;
     private Random random = new Random();
 
     public ImageConvolutionApp() {
-        super("Згортка зображень");
+        super("Image Convolution Research Tool");
+        
+        // Initialize standard filters
         filterKernels = initializeFilterKernels();
         displayToKernelKeyMap = initializeDisplayToKernelKeyMap();
-        currentKernel = filterKernels.get("Розмиття").clone();
+        
+        // Set default filter (Blur)
+        currentKernel = filterKernels.get("Blur").clone();
         currentKernelSize = (int) Math.sqrt(currentKernel.length);
-        lastSelectedFilter = "Розмиття";
+        lastSelectedFilter = "Blur";
+        
         setupUserInterface();
     }
 
+    /**
+     * Defines the standard 3x3 convolution kernels used in the application.
+     */
     private Map<String, float[]> initializeFilterKernels() {
         Map<String, float[]> kernels = new HashMap<>();
-        kernels.put("Загострення", new float[]{0f, -1.5f, 0f, -1.5f, 7f, -1.5f, 0f, -1.5f, 0f});
-        kernels.put("Розмиття", new float[]{1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f});
-        kernels.put("Виявлення країв", new float[]{-1f, -1f, -1f, -1f, 8f, -1f, -1f, -1f, -1f});
-        kernels.put("Тиснення", new float[]{-2f, -1f, 0f, -1f, 1f, 1f, 0f, 1f, 2f});
-        kernels.put("Власна", new float[]{0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f});
+        // Sharpening kernel
+        kernels.put("Sharpen", new float[]{0f, -1.5f, 0f, -1.5f, 7f, -1.5f, 0f, -1.5f, 0f});
+        // Box Blur (Average)
+        kernels.put("Blur", new float[]{1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f, 1f/9f});
+        // Edge Detection (Laplacian)
+        kernels.put("Edge Detection", new float[]{-1f, -1f, -1f, -1f, 8f, -1f, -1f, -1f, -1f});
+        // Emboss effect
+        kernels.put("Emboss", new float[]{-2f, -1f, 0f, -1f, 1f, 1f, 0f, 1f, 2f});
+        // Identity kernel (placeholder for custom input)
+        kernels.put("Custom", new float[]{0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f});
         return kernels;
     }
 
     private Map<String, String> initializeDisplayToKernelKeyMap() {
         Map<String, String> map = new HashMap<>();
-        map.put("Загострення", "Загострення");
-        map.put("Розмиття", "Розмиття");
-        map.put("Виявлення країв", "Виявлення країв");
-        map.put("Тиснення", "Тиснення");
-        map.put("Власна", "Власна");
+        map.put("Sharpen", "Sharpen");
+        map.put("Blur", "Blur");
+        map.put("Edge Detection", "Edge Detection");
+        map.put("Emboss", "Emboss");
+        map.put("Custom", "Custom");
         return map;
     }
 
+    /**
+     * Configures the Swing Layout, Panels, and Action Listeners.
+     */
     private void setupUserInterface() {
         setLayout(new BorderLayout(10, 10));
         getContentPane().setBackground(new Color(240, 240, 240));
 
+        // --- Image Display Area ---
         originalImageLabel = new JLabel();
         originalImageLabel.setHorizontalAlignment(SwingConstants.CENTER);
         originalImageLabel.setVerticalAlignment(SwingConstants.CENTER);
@@ -69,8 +100,8 @@ public class ImageConvolutionApp extends JFrame {
         processedImageLabel.setHorizontalAlignment(SwingConstants.CENTER);
         processedImageLabel.setVerticalAlignment(SwingConstants.CENTER);
 
-        JScrollPane originalScroll = createImagePanel(originalImageLabel, "Оригінальне Зображення");
-        JScrollPane processedScroll = createImagePanel(processedImageLabel, "Оброблене Зображення");
+        JScrollPane originalScroll = createImagePanel(originalImageLabel, "Original Image");
+        JScrollPane processedScroll = createImagePanel(processedImageLabel, "Processed Image");
 
         JPanel imagePanel = new JPanel(new GridLayout(1, 2, 10, 10));
         imagePanel.setBackground(new Color(240, 240, 240));
@@ -78,6 +109,7 @@ public class ImageConvolutionApp extends JFrame {
         imagePanel.add(processedScroll);
         add(imagePanel, BorderLayout.CENTER);
 
+        // --- Top Control Panel ---
         JPanel controlPanel = new JPanel(new BorderLayout(10, 10));
         controlPanel.setBackground(new Color(220, 220, 220));
         controlPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
@@ -85,14 +117,17 @@ public class ImageConvolutionApp extends JFrame {
         JPanel topControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 5));
         topControls.setBackground(new Color(220, 220, 220));
 
-        topControls.add(new JLabel("Фільтр:"));
-        filterComboBox = new JComboBox<>(new String[]{"Загострення", "Розмиття", "Виявлення країв", "Тиснення", "Власна"});
-        filterComboBox.setSelectedItem("Розмиття");
+        topControls.add(new JLabel("Filter:"));
+        filterComboBox = new JComboBox<>(new String[]{"Sharpen", "Blur", "Edge Detection", "Emboss", "Custom"});
+        filterComboBox.setSelectedItem("Blur");
         filterComboBox.setPreferredSize(new Dimension(150, 30));
+        
+        // Filter Selection Listener
         filterComboBox.addActionListener(e -> {
             String selectedFilter = (String) filterComboBox.getSelectedItem();
             String kernelKey = displayToKernelKeyMap.get(selectedFilter);
-            if ("Власна".equals(selectedFilter)) {
+            
+            if ("Custom".equals(selectedFilter)) {
                 showCustomKernelDialog();
             } else if (kernelKey != null) {
                 lastSelectedFilter = selectedFilter;
@@ -100,19 +135,20 @@ public class ImageConvolutionApp extends JFrame {
                 currentKernelSize = (int) Math.sqrt(currentKernel.length);
                 applyConvolutionFilter();
             } else {
-                JOptionPane.showMessageDialog(this, "Помилка: Вибраний фільтр не знайдено.", "Помилка Фільтру", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Error: Selected filter not found.", "Filter Error", JOptionPane.ERROR_MESSAGE);
             }
         });
         topControls.add(filterComboBox);
 
-        JButton zoomInButton = createStyledButton("Збільшити");
+        // Zoom Controls
+        JButton zoomInButton = createStyledButton("Zoom In");
         zoomInButton.addActionListener(e -> {
             zoomFactor *= 1.2;
             refreshImageDisplay();
         });
         topControls.add(zoomInButton);
 
-        JButton zoomOutButton = createStyledButton("Зменшити");
+        JButton zoomOutButton = createStyledButton("Zoom Out");
         zoomOutButton.addActionListener(e -> {
             zoomFactor /= 1.2;
             if (zoomFactor < 0.1) zoomFactor = 0.1;
@@ -120,30 +156,33 @@ public class ImageConvolutionApp extends JFrame {
         });
         topControls.add(zoomOutButton);
 
-        JButton resetZoomButton = createStyledButton("Скинути Масштаб");
+        JButton resetZoomButton = createStyledButton("Reset Zoom");
         resetZoomButton.addActionListener(e -> {
             zoomFactor = 1.0;
             refreshImageDisplay();
         });
         topControls.add(resetZoomButton);
 
-        JButton gaussianNoiseButton = createStyledButton("Додати Гаусівський Шум");
+        // Noise Controls
+        JButton gaussianNoiseButton = createStyledButton("Add Gaussian Noise");
         gaussianNoiseButton.addActionListener(e -> addGaussianNoise());
         topControls.add(gaussianNoiseButton);
 
-        JButton saltPepperNoiseButton = createStyledButton("Додати Шум Сіль-Перець");
+        JButton saltPepperNoiseButton = createStyledButton("Add Salt & Pepper");
         saltPepperNoiseButton.addActionListener(e -> addSaltAndPepperNoise());
         topControls.add(saltPepperNoiseButton);
 
-        JButton resetNoiseButton = createStyledButton("Скинути Шум");
+        JButton resetNoiseButton = createStyledButton("Reset Image");
         resetNoiseButton.addActionListener(e -> resetNoise());
         topControls.add(resetNoiseButton);
 
-        psnrLabel = new JLabel("PSNR: Н/Д");
+        // PSNR Display
+        psnrLabel = new JLabel("PSNR: N/A");
         topControls.add(psnrLabel);
 
         controlPanel.add(topControls, BorderLayout.NORTH);
 
+        // --- Kernel Visualization Panel ---
         JPanel kernelPanel = new JPanel(new BorderLayout(5, 5));
         kernelPanel.setBackground(new Color(220, 220, 220));
 
@@ -158,7 +197,8 @@ public class ImageConvolutionApp extends JFrame {
         kernelPanel.add(kernelScroll, BorderLayout.CENTER);
         controlPanel.add(kernelPanel, BorderLayout.CENTER);
 
-        JButton loadButton = createStyledButton("Завантажити Зображення");
+        // --- Bottom Load Button ---
+        JButton loadButton = createStyledButton("Load Image");
         loadButton.addActionListener(e -> loadImageFile());
         JPanel southPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
         southPanel.setBackground(new Color(220, 220, 220));
@@ -183,7 +223,7 @@ public class ImageConvolutionApp extends JFrame {
 
     private JButton createStyledButton(String text) {
         JButton button = new JButton(text);
-        button.setBackground(new Color(100, 149, 237));
+        button.setBackground(new Color(100, 149, 237)); // Cornflower Blue
         button.setForeground(Color.WHITE);
         button.setFont(new Font("Arial", Font.PLAIN, 16));
         button.setFocusPainted(false);
@@ -191,22 +231,26 @@ public class ImageConvolutionApp extends JFrame {
         return button;
     }
 
+    /**
+     * Adds Gaussian noise to the current original image.
+     * Iterates through pixels and modifies RGB channels based on a normal distribution.
+     */
     private void addGaussianNoise() {
         if (originalImage == null) {
-            JOptionPane.showMessageDialog(this, "Завантажте зображення перед додаванням шуму.", "Помилка", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Please load an image first.", "Error", JOptionPane.WARNING_MESSAGE);
             return;
         }
         BufferedImage noisyImage = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), originalImage.getType());
         Raster raster = originalImage.getRaster();
         int numBands = raster.getNumBands();
-        double sigma = 25.0;
+        double sigma = 25.0; // Standard deviation for noise
 
         for (int y = 0; y < originalImage.getHeight(); y++) {
             for (int x = 0; x < originalImage.getWidth(); x++) {
                 int[] pixel = new int[numBands];
                 for (int b = 0; b < numBands; b++) {
                     double value = raster.getSample(x, y, b) + random.nextGaussian() * sigma;
-                    pixel[b] = Math.max(0, Math.min(255, (int) Math.round(value)));
+                    pixel[b] = Math.max(0, Math.min(255, (int) Math.round(value))); // Clamp to 0-255
                 }
                 if (numBands == 4) {
                     int argb = (pixel[3] << 24) | (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
@@ -218,29 +262,35 @@ public class ImageConvolutionApp extends JFrame {
             }
         }
         originalImage = noisyImage;
-        applyConvolutionFilter();
+        applyConvolutionFilter(); // Re-apply current filter to the new noisy image
     }
 
+    /**
+     * Adds Salt and Pepper noise (impulse noise).
+     * Randomly sets pixels to pure white (salt) or pure black (pepper).
+     */
     private void addSaltAndPepperNoise() {
         if (originalImage == null) {
-            JOptionPane.showMessageDialog(this, "Завантажте зображення перед додаванням шуму.", "Помилка", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Please load an image first.", "Error", JOptionPane.WARNING_MESSAGE);
             return;
         }
         BufferedImage noisyImage = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), originalImage.getType());
         Raster raster = originalImage.getRaster();
         int numBands = raster.getNumBands();
-        double noiseRatio = 0.05;
+        double noiseRatio = 0.05; // 5% of pixels affected
 
         for (int y = 0; y < originalImage.getHeight(); y++) {
             for (int x = 0; x < originalImage.getWidth(); x++) {
                 int[] pixel = new int[numBands];
                 raster.getPixel(x, y, pixel);
+                
                 if (random.nextDouble() < noiseRatio) {
                     boolean isSalt = random.nextBoolean();
                     for (int b = 0; b < Math.min(3, numBands); b++) {
                         pixel[b] = isSalt ? 255 : 0;
                     }
                 }
+                
                 if (numBands == 4) {
                     int argb = (pixel[3] << 24) | (pixel[0] << 16) | (pixel[1] << 8) | pixel[2];
                     noisyImage.setRGB(x, y, argb);
@@ -254,9 +304,12 @@ public class ImageConvolutionApp extends JFrame {
         applyConvolutionFilter();
     }
 
+    /**
+     * Resets the active image to the initially loaded state, removing any generated noise.
+     */
     private void resetNoise() {
         if (initialImage == null) {
-            JOptionPane.showMessageDialog(this, "Немає зображення для відновлення.", "Помилка", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "No image to reset.", "Error", JOptionPane.WARNING_MESSAGE);
             return;
         }
         originalImage = new BufferedImage(initialImage.getWidth(), initialImage.getHeight(), initialImage.getType());
@@ -266,17 +319,21 @@ public class ImageConvolutionApp extends JFrame {
         applyConvolutionFilter();
     }
 
+    /**
+     * Opens a modal dialog allowing the user to define a custom convolution matrix.
+     * Supports arbitrary sizes (e.g., 3x3, 5x5).
+     */
     private void showCustomKernelDialog() {
-        JDialog dialog = new JDialog(this, "Редактор Власної Матриці", true);
+        JDialog dialog = new JDialog(this, "Custom Kernel Editor", true);
         dialog.setLayout(new BorderLayout(10, 10));
         dialog.getContentPane().setBackground(new Color(230, 230, 230));
 
-        float[] customKernelData = filterKernels.get("Власна");
+        float[] customKernelData = filterKernels.get("Custom");
         final int initialSize = (int) Math.sqrt(customKernelData.length);
 
         JPanel inputPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
         inputPanel.setBackground(new Color(230, 230, 230));
-        inputPanel.add(new JLabel("Розмір Матриці (н-д, 3 для 3x3):"));
+        inputPanel.add(new JLabel("Matrix Size (e.g., 3 for 3x3):"));
         JTextField localKernelSizeField = new JTextField(String.valueOf(initialSize), 3);
         inputPanel.add(localKernelSizeField);
         dialog.add(inputPanel, BorderLayout.NORTH);
@@ -287,6 +344,7 @@ public class ImageConvolutionApp extends JFrame {
         updateKernelGrid(gridPanel, kernelFields, initialSize, customKernelData);
         dialog.add(new JScrollPane(gridPanel), BorderLayout.CENTER);
 
+        // Helper class to manage state within lambdas
         class KernelState {
             JTextField[][] fields;
             int size;
@@ -297,11 +355,12 @@ public class ImageConvolutionApp extends JFrame {
         }
         final KernelState kernelState = new KernelState(kernelFields, initialSize);
 
+        // Handle resizing of the matrix grid
         localKernelSizeField.addActionListener(e -> {
             try {
                 int newSize = Integer.parseInt(localKernelSizeField.getText().trim());
                 if (newSize < 1 || newSize > 5 || newSize % 2 == 0) {
-                    JOptionPane.showMessageDialog(dialog, "Розмір має бути непарним додатним числом від 1 до 5.", "Помилка Розміру", JOptionPane.ERROR_MESSAGE);
+                    JOptionPane.showMessageDialog(dialog, "Size must be an odd positive number (1-5).", "Size Error", JOptionPane.ERROR_MESSAGE);
                     localKernelSizeField.setText(String.valueOf(kernelState.size));
                     return;
                 }
@@ -310,7 +369,7 @@ public class ImageConvolutionApp extends JFrame {
 
                 float[] newKernelData = new float[newSize * newSize];
                 for (int i = 0; i < newKernelData.length; i++) newKernelData[i] = 0f;
-                if (newSize > 0) newKernelData[(newSize * newSize) / 2] = 1f;
+                if (newSize > 0) newKernelData[(newSize * newSize) / 2] = 1f; // Default identity center
 
                 JTextField[][] newKernelFieldsArray = new JTextField[newSize][newSize];
                 updateKernelGrid(gridPanel, newKernelFieldsArray, newSize, newKernelData);
@@ -319,22 +378,22 @@ public class ImageConvolutionApp extends JFrame {
                 kernelState.size = newSize;
                 dialog.pack();
             } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(dialog, "Невірний формат для розміру матриці.", "Помилка Формату", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(dialog, "Invalid format.", "Format Error", JOptionPane.ERROR_MESSAGE);
                 localKernelSizeField.setText(String.valueOf(kernelState.size));
             }
         });
 
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 10));
         buttonPanel.setBackground(new Color(220, 220, 220));
-        JButton applyButton = createStyledButton("Застосувати");
+        JButton applyButton = createStyledButton("Apply");
         applyButton.addActionListener(e -> {
             if (parseAndApplyCustomKernel(kernelState.fields, kernelState.size)) {
                 dialog.dispose();
-                lastSelectedFilter = "Власна";
+                lastSelectedFilter = "Custom";
             }
         });
 
-        JButton resetButton = createStyledButton("Скинути");
+        JButton resetButton = createStyledButton("Reset");
         resetButton.addActionListener(e -> {
             int currentDialogSize = kernelState.size;
             float[] defaultCustomKernel = new float[currentDialogSize * currentDialogSize];
@@ -343,7 +402,7 @@ public class ImageConvolutionApp extends JFrame {
             updateKernelGrid(gridPanel, kernelState.fields, currentDialogSize, defaultCustomKernel);
         });
 
-        JButton cancelButton = createStyledButton("Скасувати");
+        JButton cancelButton = createStyledButton("Cancel");
         cancelButton.addActionListener(e -> {
             filterComboBox.setSelectedItem(lastSelectedFilter);
             dialog.dispose();
@@ -383,9 +442,12 @@ public class ImageConvolutionApp extends JFrame {
         gridPanel.repaint();
     }
 
+    /**
+     * Parses the values from the custom kernel dialog and updates the application state.
+     */
     private boolean parseAndApplyCustomKernel(JTextField[][] kernelFields, int newKernelSize) {
         if (newKernelSize < 1 || newKernelSize > 5 || newKernelSize % 2 == 0) {
-            JOptionPane.showMessageDialog(this, "Некоректний розмір матриці. Має бути непарним 1-5.", "Помилка", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Invalid matrix size. Must be odd (1-5).", "Error", JOptionPane.ERROR_MESSAGE);
             return false;
         }
 
@@ -397,13 +459,13 @@ public class ImageConvolutionApp extends JFrame {
                     if (valueStr.isEmpty()) valueStr = "0.0";
                     float val = Float.parseFloat(valueStr);
                     if (Float.isNaN(val) || Float.isInfinite(val)) {
-                        JOptionPane.showMessageDialog(this, "Значення матриці має бути дійсним числом.", "Помилка Вводу", JOptionPane.ERROR_MESSAGE);
+                        JOptionPane.showMessageDialog(this, "Matrix value must be a valid number.", "Input Error", JOptionPane.ERROR_MESSAGE);
                         kernelFields[i][j].requestFocus();
                         return false;
                     }
                     newKernelData[i * newKernelSize + j] = val;
                 } catch (NumberFormatException ex) {
-                    JOptionPane.showMessageDialog(this, "Невірний формат числа в матриці: " + kernelFields[i][j].getText(), "Помилка Формату", JOptionPane.ERROR_MESSAGE);
+                    JOptionPane.showMessageDialog(this, "Invalid number format: " + kernelFields[i][j].getText(), "Format Error", JOptionPane.ERROR_MESSAGE);
                     kernelFields[i][j].requestFocus();
                     return false;
                 }
@@ -412,21 +474,21 @@ public class ImageConvolutionApp extends JFrame {
 
         currentKernel = newKernelData.clone();
         currentKernelSize = newKernelSize;
-        filterKernels.put("Власна", newKernelData.clone());
+        filterKernels.put("Custom", newKernelData.clone());
         applyConvolutionFilter();
         return true;
     }
 
     private void updateKernelDisplay() {
         if (currentKernel == null || currentKernelSize <= 0 || currentKernel.length != currentKernelSize * currentKernelSize) {
-            kernelTextPane.setText("<html><body style='background-color:white; padding:5px; color:red; text-align:center;'>Помилка: Некоректні дані матриці.</body></html>");
+            kernelTextPane.setText("<html><body style='background-color:white; padding:5px; color:red; text-align:center;'>Error: Invalid Kernel Data</body></html>");
             return;
         }
 
         StringBuilder sb = new StringBuilder();
         sb.append("<html><body style='font-family: Courier New, monospace; font-size: 12px; background-color:white; text-align:center;'>");
         sb.append("<div style='border:1px solid #4A90E2; padding:8px; margin: 5px auto; background-color:#f0f8ff; max-width:200px; display:inline-block; text-align:left;'>");
-        sb.append("<p style='color:#000080; font-weight:bold; text-align:center; margin-bottom:5px;'>Поточна Матриця Ядра:</p>");
+        sb.append("<p style='color:#000080; font-weight:bold; text-align:center; margin-bottom:5px;'>Current Matrix:</p>");
         sb.append("<table style='margin:0 auto; border-collapse:collapse; text-align:right;'>");
 
         for (int i = 0; i < currentKernelSize; i++) {
@@ -443,18 +505,24 @@ public class ImageConvolutionApp extends JFrame {
         kernelTextPane.setText(sb.toString());
     }
 
+    /**
+     * Loads an image file using JFileChooser.
+     * Ensures the image is converted to TYPE_INT_ARGB for consistent processing.
+     */
     private void loadImageFile() {
         JFileChooser fileChooser = new JFileChooser();
-        fileChooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Зображення", "jpg", "jpeg", "png", "bmp", "gif"));
+        fileChooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Images", "jpg", "jpeg", "png", "bmp", "gif"));
         if (fileChooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             try {
                 File selectedFile = fileChooser.getSelectedFile();
                 originalImage = ImageIO.read(selectedFile);
                 if (originalImage == null) {
-                    JOptionPane.showMessageDialog(this, "Помилка: Неможливо завантажити зображення. Перевірте формат файлу (підтримуються: JPG, JPEG, PNG, BMP, GIF) або чи файл не пошкоджений.", "Помилка Завантаження", JOptionPane.ERROR_MESSAGE);
+                    JOptionPane.showMessageDialog(this, "Error: Cannot load image. Check file format.", "Load Error", JOptionPane.ERROR_MESSAGE);
                     return;
                 }
                 System.out.println("Image loaded successfully: " + selectedFile.getAbsolutePath());
+                
+                // Normalize image type to avoid issues with custom types or missing alpha channels
                 if (originalImage.getType() == 0 || originalImage.getType() == BufferedImage.TYPE_CUSTOM) {
                     BufferedImage convertedImg = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), BufferedImage.TYPE_INT_ARGB);
                     Graphics2D g2d = convertedImg.createGraphics();
@@ -463,36 +531,47 @@ public class ImageConvolutionApp extends JFrame {
                     originalImage = convertedImg;
                     System.out.println("Image converted to TYPE_INT_ARGB");
                 }
+                
                 initialImage = new BufferedImage(originalImage.getWidth(), originalImage.getHeight(), originalImage.getType());
                 Graphics2D g2dInitial = initialImage.createGraphics();
                 g2dInitial.drawImage(originalImage, 0, 0, null);
                 g2dInitial.dispose();
+                
                 zoomFactor = 1.0;
                 applyConvolutionFilter();
             } catch (IOException ex) {
-                JOptionPane.showMessageDialog(this, "Помилка читання файлу: " + ex.getMessage() + ". Перевірте, чи файл доступний і не пошкоджений.", "Помилка Вводу/Виводу", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "IO Error: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 originalImage = null;
                 initialImage = null;
                 applyConvolutionFilter();
-                System.err.println("IOException details: " + ex.getMessage());
             } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "Невідома помилка під час завантаження зображення: " + ex.getMessage(), "Помилка", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Unexpected error: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 originalImage = null;
                 initialImage = null;
                 applyConvolutionFilter();
-                System.err.println("Unexpected error: " + ex.getMessage());
             }
         }
     }
 
+    /**
+     * Core Algorithm: Applies the convolution kernel to the image.
+     * * Process:
+     * 1. Iterates over every pixel in the image.
+     * 2. For each pixel, iterates over the kernel matrix (neighboring pixels).
+     * 3. Handles boundary conditions using mirroring (reflecting edges).
+     * 4. Accumulates the weighted sum for Red, Green, and Blue channels.
+     * 5. Normalizes and clamps the result to valid byte ranges (0-255).
+     * 6. Updates the processed image buffer and recalculates PSNR.
+     */
     private void applyConvolutionFilter() {
         if (currentKernel == null || currentKernelSize <= 0 || currentKernel.length != currentKernelSize * currentKernelSize) {
-            JOptionPane.showMessageDialog(this, "Поточне ядро згортки недійсне. Будь ласка, виберіть або налаштуйте коректне ядро.", "Помилка Ядра", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Invalid convolution kernel.", "Kernel Error", JOptionPane.WARNING_MESSAGE);
             processedImage = null;
         } else if (originalImage != null) {
             int width = originalImage.getWidth();
             int height = originalImage.getHeight();
             int imageType = originalImage.getType();
+            
             if (imageType == 0 || imageType == BufferedImage.TYPE_CUSTOM) {
                 imageType = originalImage.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
             }
@@ -504,16 +583,21 @@ public class ImageConvolutionApp extends JFrame {
             int numBands = originalRaster.getNumBands();
             boolean hasAlpha = originalImage.getColorModel().hasAlpha() && numBands == 4;
 
+            // Loop through image height (Y)
             for (int y = 0; y < height; y++) {
+                // Loop through image width (X)
                 for (int x = 0; x < width; x++) {
                     float red = 0, green = 0, blue = 0;
                     float kernelSum = 0;
 
+                    // Inner loop: Convolution (sliding window)
                     for (int ky = 0; ky < currentKernelSize; ky++) {
                         for (int kx = 0; kx < currentKernelSize; kx++) {
+                            // Calculate neighbor coordinates
                             int imageX = x + (kx - currentKernelSize / 2);
                             int imageY = y + (ky - currentKernelSize / 2);
 
+                            // Boundary Handling: Mirroring / Reflection
                             if (imageX < 0) imageX = -imageX;
                             if (imageY < 0) imageY = -imageY;
                             if (imageX >= width) imageX = 2 * width - 1 - imageX;
@@ -522,6 +606,7 @@ public class ImageConvolutionApp extends JFrame {
                             int kernelIndex = ky * currentKernelSize + kx;
                             float kernelValue = currentKernel[kernelIndex];
 
+                            // Accumulate weighted values
                             red += kernelValue * (originalRaster.getSample(imageX, imageY, 0) & 0xff);
                             green += kernelValue * (originalRaster.getSample(imageX, imageY, 1) & 0xff);
                             blue += kernelValue * (originalRaster.getSample(imageX, imageY, 2) & 0xff);
@@ -529,16 +614,19 @@ public class ImageConvolutionApp extends JFrame {
                         }
                     }
 
+                    // Normalize intensity if needed (e.g., for Blur)
                     if (kernelSum != 0) {
                         red /= kernelSum;
                         green /= kernelSum;
                         blue /= kernelSum;
                     }
 
+                    // Clamp values to [0, 255]
                     red = Math.max(0, Math.min(255, red));
                     green = Math.max(0, Math.min(255, green));
                     blue = Math.max(0, Math.min(255, blue));
 
+                    // Set pixel value
                     if (hasAlpha) {
                         int alpha = originalRaster.getSample(x, y, 3);
                         int argb = (alpha << 24) | ((int)red << 16) | ((int)green << 8) | (int)blue;
@@ -553,17 +641,24 @@ public class ImageConvolutionApp extends JFrame {
             processedImage = null;
         }
 
+        // Update Quality Metrics (PSNR)
         if (originalImage != null && processedImage != null) {
             double psnr = calculatePSNR(originalImage, processedImage);
-            psnrLabel.setText(Double.isInfinite(psnr) ? "PSNR: ∞ дБ" : String.format("PSNR: %.2f дБ", psnr));
+            psnrLabel.setText(Double.isInfinite(psnr) ? "PSNR: ∞ dB" : String.format("PSNR: %.2f dB", psnr));
         } else {
-            psnrLabel.setText("PSNR: Н/Д");
+            psnrLabel.setText("PSNR: N/A");
         }
 
         updateKernelDisplay();
         refreshImageDisplay();
     }
 
+    /**
+     * Calculates PSNR (Peak Signal-to-Noise Ratio).
+     * Used to objectively measure the quality difference between the original and processed image.
+     * * Formula: 10 * log10(MAX^2 / MSE)
+     * Where MSE is the Mean Squared Error between the two images.
+     */
     private double calculatePSNR(BufferedImage original, BufferedImage processed) {
         if (original.getWidth() != processed.getWidth() || original.getHeight() != processed.getHeight()) {
             System.err.println("PSNR calculation error: Image dimensions mismatch.");
@@ -581,6 +676,7 @@ public class ImageConvolutionApp extends JFrame {
 
         for (int b = 0; b < numBands; b++) {
             boolean isAlpha = false;
+            // Skip alpha channel for PSNR calculation
             if (original.getColorModel().hasAlpha()) {
                 if (numBands > original.getColorModel().getNumColorComponents() &&
                         b >= original.getColorModel().getNumColorComponents()) {
@@ -612,13 +708,16 @@ public class ImageConvolutionApp extends JFrame {
         double meanMSE = totalMSE / bandsToAverage;
 
         if (meanMSE == 0) {
-            return Double.POSITIVE_INFINITY;
+            return Double.POSITIVE_INFINITY; // Images are identical
         }
 
         double maxPixelValue = 255.0;
         return 10 * Math.log10((maxPixelValue * maxPixelValue) / meanMSE);
     }
 
+    /**
+     * Refreshes the UI JLabels with the current images, applying scaling/zoom.
+     */
     private void refreshImageDisplay() {
         if (originalImage != null) {
             BufferedImage scaledOriginal = resizeImage(originalImage, zoomFactor);
@@ -626,7 +725,7 @@ public class ImageConvolutionApp extends JFrame {
             originalImageLabel.setText(null);
         } else {
             originalImageLabel.setIcon(null);
-            originalImageLabel.setText("Немає зображення");
+            originalImageLabel.setText("No Image Loaded");
         }
 
         if (processedImage != null && originalImage != null) {
@@ -636,12 +735,13 @@ public class ImageConvolutionApp extends JFrame {
         } else {
             processedImageLabel.setIcon(null);
             if (originalImage != null) {
-                processedImageLabel.setText("Обробка не виконана / помилка ядра");
+                processedImageLabel.setText("Processing failed or pending");
             } else {
-                processedImageLabel.setText("Немає зображення");
+                processedImageLabel.setText("No Image Loaded");
             }
         }
 
+        // Force Swing to re-layout scroll panes
         if (originalImageLabel.getParent() instanceof JViewport && originalImageLabel.getParent().getParent() instanceof JScrollPane) {
             JScrollPane scrollPane = (JScrollPane) originalImageLabel.getParent().getParent();
             scrollPane.revalidate();
@@ -654,6 +754,9 @@ public class ImageConvolutionApp extends JFrame {
         }
     }
 
+    /**
+     * Resizes a BufferedImage for display purposes using Bilinear Interpolation.
+     */
     private BufferedImage resizeImage(BufferedImage source, double scale) {
         if (scale <= 0) scale = 1.0;
         int scaledWidth = Math.max(1, (int) (source.getWidth() * scale));
